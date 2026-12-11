@@ -22,7 +22,17 @@ FLAG_TEXT = {
     "face_mismatch": "Khuôn mặt không khớp hồ sơ",
     "face_gap": "Khoảng trống giữa các lần xác thực khuôn mặt quá dài",
     "inconsistent": "Dữ liệu lượt tập không nhất quán",
+    "offline_sync": "Tập khi không có mạng, đồng bộ sau",
+    "offline_late": "Đồng bộ quá muộn sau khi tập",
+    "server_mismatch": "Máy chủ chấm lại video cho kết quả khác",
 }
+
+# Cờ chỉ để biết, không tự chuyển lượt tập sang "cần xem lại"
+INFO_FLAGS = {"offline_sync"}
+
+
+def needs_review(flags: list) -> bool:
+    return any(f["code"] not in INFO_FLAGS for f in flags)
 
 
 @dataclass

@@ -1,4 +1,4 @@
-# AI tập luyện, bản alpha
+# AI tập luyện, bản alpha 0.2
 
 Hệ thống chấm bài tập thể chất bằng camera cho giai đoạn 1 của đề xuất: 5 bài (gập bụng, chống đẩy, squat, lunge, plank), đếm số lần, chấm kỹ thuật theo tiêu chí do chuyên gia sở hữu, nhắc lỗi bằng giọng nói gọi đúng tên, và xác thực khuôn mặt cho bài kiểm tra.
 
@@ -10,8 +10,13 @@ Bản alpha dành để thử nội bộ với một vài lớp, chưa dùng đ�
 |---|---|
 | Sinh viên | Xem bài được giao, tự tập trước camera điện thoại hoặc laptop, nghe nhắc lỗi, nộp kết quả; đăng ký khuôn mặt (có đồng ý) để làm bài kiểm tra |
 | Giảng viên | Tạo lớp, giao bài luyện tập hoặc kiểm tra (theo số lần hoặc thời gian), xem và duyệt kết quả bị gắn cờ, xuất CSV; chạy buổi tập cả lớp bằng một camera, chạm vào từng người để gán tên |
-| Chuyên gia | Chỉnh ngưỡng và lời nhắc của từng bài, lưu thành phiên bản mới, phát hành |
+| Chuyên gia | Chỉnh ngưỡng và lời nhắc của từng bài, lưu thành phiên bản mới, phát hành; gán nhãn video và áp ngưỡng do máy chủ đề xuất |
 | Quản trị | Tạo tài khoản, nhập danh sách từ CSV, khoá tài khoản, đặt lại mật khẩu |
+
+Hệ thống gồm hai phần:
+
+1. **Xử lý trực tiếp trên điện thoại huấn luyện viên.** Cài từ trình duyệt ("Thêm vào màn hình chính"), dùng được ở sân tập không có mạng: trước khi ra sân, bấm "Tải về để dùng không có mạng" trong trang Lớp để lưu danh sách lớp, tiêu chí và mô hình (khoảng 30 MB). Kết quả chấm được lưu trên máy và tự gửi khi có mạng lại; gửi lại nhiều lần cũng không bị lưu trùng.
+2. **Máy chủ khi cần xử lý.** Gửi video lên để máy chủ chấm lại bằng mô hình tư thế nặng hơn (MediaPipe bản heavy) theo đúng bộ tiêu chí, rồi so với kết quả trên điện thoại; lệch nhiều thì lượt tập được gắn cờ. Chuyên gia gán nhãn từng lần trong video (lỗi nào thật sự có), máy chủ đề xuất ngưỡng mới cho tiêu chí. Máy chủ giữ khung xương của mọi video đã xử lý để sau này huấn luyện mô hình.
 
 Cách hoạt động chính:
 
@@ -32,6 +37,10 @@ pip install -r requirements-dev.txt
 python -m app.seed --admin-password 'MatKhauQuanTri!' --demo
 uvicorn app.main:app --reload
 
+# Tiến trình xử lý video (cửa sổ khác, chỉ khi dùng tính năng video)
+pip install -r requirements-worker.txt   # Linux cần thêm: apt install libgles2 libegl1
+python -m app.worker
+
 # Giao diện (cửa sổ khác)
 cd frontend
 npm ci
@@ -51,28 +60,35 @@ docker compose up -d --build
 docker compose exec app python -m app.seed --admin-password 'MatKhauQuanTri!'
 ```
 
-Ứng dụng chạy ở cổng 8000. Đặt sau một reverse proxy có HTTPS (nginx, Caddy) vì trình duyệt chỉ cho mở camera qua HTTPS.
+Lệnh trên chạy ba phần: CSDL, máy chủ web và tiến trình xử lý video (`worker`, cần khoảng 2 GB RAM). Chưa dùng tính năng video thì có thể chạy `docker compose up -d db app`. Ứng dụng chạy ở cổng 8000. Đặt sau một reverse proxy có HTTPS (nginx, Caddy) vì trình duyệt chỉ cho mở camera qua HTTPS.
 
 Lưu ý khi vận hành:
 
 - **Giữ `FACE_KEY` an toàn và sao lưu riêng.** Mất khoá thì mọi hồ sơ khuôn mặt phải đăng ký lại.
 - Sao lưu cơ sở dữ liệu định kỳ (`docker compose exec db pg_dump -U tapluyen tapluyen > backup.sql`).
 - Không mở cổng PostgreSQL ra ngoài.
+- Video lưu trong volume `videos` và tự xoá sau `VIDEO_KEEP_DAYS` ngày (mặc định 30); khung xương và kết quả được giữ.
+- Bản này chưa có công cụ nâng cấp CSDL (migration). Nếu đã chạy bản 0.1 với dữ liệu thật, cần thêm các cột và bảng mới trước khi nâng cấp; nếu chỉ là dữ liệu thử thì xoá CSDL và tạo lại.
 
 ## Kiểm thử
 
 ```bash
-cd backend && pytest          # luồng đầy đủ: nhập CSV, lớp, giao bài, chấm, khuôn mặt, duyệt, CSV, phiên bản tiêu chí
-cd frontend && npm test       # bộ đếm và chấm điểm
+cd backend && pytest          # luồng đầy đủ, đồng bộ không mạng, xử lý video, gán nhãn, đề xuất ngưỡng
+cd frontend && npm test       # bộ đếm và chấm điểm, tạo dữ liệu đối chiếu cho máy chủ
 cd frontend && npm run build  # kiểm tra kiểu và build
 ```
+
+Bộ đếm có hai bản (TypeScript trên điện thoại, Python trên máy chủ). Tệp `backend/tests/fixtures/engine_parity.json` giữ cho hai bản luôn cho cùng kết quả: sửa bộ đếm thì chạy `UPDATE_FIXTURE=1 npx vitest run parity` rồi `pytest`.
 
 ## Giới hạn của bản alpha
 
 - **Ngưỡng tiêu chí là bản nháp** do nhóm phát triển đặt, chưa được chuyên gia giáo dục thể chất kiểm định. Cần gán nhãn video thật và hiệu chỉnh trong trang Tiêu chí trước khi dùng cho điểm chính thức.
 - **Kiểm tra người thật (nháy mắt, quay đầu) chạy trên thiết bị**, nên người rành kỹ thuật có thể qua mặt. Máy chủ chỉ phát hiện được bất thường trong dữ liệu gửi lên. Với bài kiểm tra quan trọng, giảng viên vẫn nên có mặt.
 - **Chưa có ứng dụng di động**; dùng trình duyệt trên điện thoại. Máy yếu hoặc trình duyệt không có WebGL sẽ chậm, và không chạy được nhận dạng khuôn mặt.
-- **Chưa có chấm lại video trên máy chủ** (RTMPose) cho các bài bị khiếu nại.
+- **Chấm lại trên máy chủ dùng MediaPipe bản heavy**, chưa dùng RTMPose. Có thể thêm mô hình khác trong `backend/app/pose.py`. Video chấm lại cần quay một người; nếu có nhiều người, máy chủ chọn người lớn nhất trong khung.
+- **"Huấn luyện" hiện là hiệu chỉnh ngưỡng** từ dữ liệu gán nhãn. Huấn luyện lại chính mô hình tư thế cần nhiều dữ liệu hơn; khung xương đã được lưu sẵn cho việc đó.
+- Tập không có mạng: chỉ bài luyện tập và buổi tập trên lớp. Bài kiểm tra vẫn cần mạng để xác thực khuôn mặt. Lần đăng nhập đầu tiên trên một máy cần mạng.
+- Ở chế độ không mạng, dữ liệu lớp là bản đã tải về lần cuối: thêm sinh viên mới thì phải bấm tải lại.
 - Chế độ buổi tập cả lớp là bán tự động: giảng viên phải chạm để gán tên; kết quả ở trạng thái "chờ duyệt".
 - Độ chính xác trên người thật, góc quay và ánh sáng thực tế của trường chưa được đo.
 

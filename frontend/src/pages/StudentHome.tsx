@@ -67,7 +67,7 @@ export default function StudentHome() {
       {!hist.length ? <p className="empty">Chưa có lượt tập nào.</p> : (
         <div className="card scroll">
           <table>
-            <thead><tr><th>Thời điểm</th><th>Bài</th><th className="num">Số lần</th><th className="num">Chất lượng</th><th className="num">Điểm</th><th>Trạng thái</th></tr></thead>
+            <thead><tr><th>Thời điểm</th><th>Bài</th><th className="num">Số lần</th><th className="num">Chất lượng</th><th className="num">Điểm</th><th>Trạng thái</th><th /></tr></thead>
             <tbody>
               {hist.map((h) => (
                 <tr key={h.id}>
@@ -77,6 +77,7 @@ export default function StudentHome() {
                   <td className="num">{h.quality}</td>
                   <td className="num"><b>{h.score}</b></td>
                   <td>{statusChip(h.status)}</td>
+                  <td>{(h.status === 'flagged' || h.status === 'rejected') && <Link className="btn small" to={`/video?attempt=${h.id}&exercise=${h.exercise}`}>Khiếu nại bằng video</Link>}</td>
                 </tr>
               ))}
             </tbody>

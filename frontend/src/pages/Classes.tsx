@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { useUser } from '../App'
 import { api } from '../lib/api'
+import { isOffline } from '../lib/offline'
+import { cacheModels, persist, prefetchData } from '../lib/prefetch'
 
 export type Klass = { id: number; code: string; name: string; teacher: string; teacher_id: number; students: number }
 
@@ -12,6 +14,7 @@ export default function Classes() {
   const [name, setName] = useState('')
   const [teacher, setTeacher] = useState('')
   const [err, setErr] = useState('')
+  const [dl, setDl] = useState('')
   const load = () => api<Klass[]>('/api/classes').then(setList).catch((e) => setErr(e.message))
   useEffect(() => { void load() }, [])
 
@@ -24,10 +27,29 @@ export default function Classes() {
     } catch (e) { setErr((e as Error).message) }
   }
 
+  const download = async () => {
+    setErr(''); setDl('Đang lưu dữ liệu lớp…')
+    try {
+      await persist()
+      const n = await prefetchData()
+      setDl(`Đã lưu ${n} lớp. Đang tải mô hình nhận dạng…`)
+      await cacheModels((d, t) => setDl(`Đã lưu ${n} lớp. Đang tải mô hình nhận dạng ${d}/${t}…`))
+      setDl(`Xong. Điện thoại này đã sẵn sàng mở buổi tập cho ${n} lớp khi không có mạng. Nên tải lại mỗi khi danh sách lớp hoặc tiêu chí thay đổi.`)
+    } catch (e) { setDl(''); setErr((e as Error).message) }
+  }
+
   return (
     <main>
       <h1>{user.role === 'admin' ? 'Tất cả lớp' : 'Lớp của tôi'}</h1>
       <p className="lead">Chọn một lớp để thêm sinh viên, giao bài, xem kết quả hoặc mở buổi tập trên lớp.</p>
+      <section className="card row" style={{ marginBottom: 16 }}>
+        <div style={{ flex: 1, minWidth: 220 }}>
+          <b>Dùng ở sân tập không có mạng</b>
+          <div className="note">Trước khi ra sân, bấm nút này khi còn mạng. Điện thoại lưu danh sách lớp, tiêu chí và mô hình nhận dạng (khoảng 30 MB). Ở sân, kết quả được lưu trên máy và tự gửi khi có mạng lại. Trên điện thoại, chọn "Thêm vào màn hình chính" để mở như một ứng dụng.</div>
+          {dl && <div className="note" role="status" style={{ marginTop: 6 }}>{dl}</div>}
+        </div>
+        <button onClick={download} disabled={isOffline() || (!!dl && !dl.startsWith('Xong'))}>Tải về để dùng không có mạng</button>
+      </section>
       {err && <p className="err">{err}</p>}
       {list && !list.length && <p className="empty">Chưa có lớp nào. Tạo lớp đầu tiên ở dưới.</p>}
       <div className="grid">

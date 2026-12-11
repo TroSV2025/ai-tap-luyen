@@ -6,7 +6,8 @@ import type { Criteria } from '../engine/engine'
 import { neededJoints, visibleEnough, type Pose } from '../engine/measures'
 import { WorkoutSession, type Goal } from '../engine/session'
 import { bbox, type Det } from '../engine/tracker'
-import { api, EXERCISE_NAMES, fmtTime } from '../lib/api'
+import { api, EXERCISE_NAMES, fmtTime, submitOrQueue } from '../lib/api'
+import { isOffline } from '../lib/offline'
 import { brightness, detect, drawPose, faces, loadFace, loadPose, openCamera, setVoice, speak, stopCamera, voiceOn } from '../lib/vision'
 import { goalText, statusChip, type Assignment, type Attempt } from './StudentHome'
 
@@ -190,10 +191,16 @@ export default function Workout() {
       const faults: Record<string, number> = {}
       for (const r of s.reps) for (const f of r.faults) faults[f] = (faults[f] ?? 0) + 1
       // Tài khoản không phải sinh viên chỉ chạy thử: hiện kết quả tính trên máy, không lưu
-      const r = user.role === 'student' ? await api<Attempt>('/api/attempts', { body }) : {
+      const local = {
         id: 0, assignment_id: null, student_id: user.id, student_name: user.full_name, exercise, criteria_version: body.criteria_version,
         id_mode: 'auto', goal_type: goal.type, goal_value: goal.value, duration_sec: pl.duration_sec, active_sec: pl.active_sec, reps: s.reps.length,
         quality: Math.round(s.quality * 10) / 10, completion: s.completion, score: s.score, faults, flags: [], status: 'submitted', review_note: '', created_at: new Date().toISOString(), face_checks: 0,
+      }
+      let r: Attempt = local
+      if (user.role === 'student') {
+        // Bài luyện tập: không có mạng thì lưu trên máy, gửi sau. Bài kiểm tra cần mạng để xác thực khuôn mặt.
+        const sent = await submitOrQueue<Attempt>('/api/attempts', body, `${assign ? assign.title : 'Luyện tập tự do'} · ${EXERCISE_NAMES[exercise]}`)
+        r = sent ?? { ...local, status: 'queued' }
       }
       setResult(r)
       speak(`${firstName(user.full_name)}, kết quả: ${r.score} điểm.`)
@@ -204,7 +211,8 @@ export default function Workout() {
   }
 
   const ready = checks.camera && checks.light && checks.body && checks.single
-  const canStart = user.role === 'student' || !assign
+  const offlineTest = isTest && isOffline()
+  const canStart = (user.role === 'student' || !assign) && !offlineTest
   const faceNeeded = isTest && !user.face
 
   return (
@@ -218,6 +226,7 @@ export default function Workout() {
         {cfg ? ` · tiêu chí phiên bản ${crit![exercise].version}` : ''}
         {user.role !== 'student' ? ' · chế độ thử, kết quả không được lưu' : ''}
       </p>
+      {offlineTest && <p className="card err">Bài kiểm tra cần có mạng để xác thực khuôn mặt. Bạn vẫn luyện tập được khi không có mạng.</p>}
       {faceNeeded && <p className="card err">Bài kiểm tra cần xác thực khuôn mặt. Hãy <Link to="/khuon-mat">đăng ký khuôn mặt</Link> trước, hoặc báo giảng viên để kiểm tra trực tiếp.</p>}
       {err && <p className="err" role="alert">{err}</p>}
 

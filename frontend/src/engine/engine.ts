@@ -12,7 +12,8 @@ export type Criteria = {
   require_horizontal?: boolean; grace_sec?: number
   faults: Fault[]
 }
-export type RepRecord = { t: number; dur: number; faults: string[]; min: number }
+/** m = giá trị đo tổng hợp của từng lỗi trong lần đó (dùng để hiệu chỉnh ngưỡng từ dữ liệu gán nhãn). */
+export type RepRecord = { t: number; dur: number; faults: string[]; min: number; m?: Record<string, number> }
 export type HoldSegment = { t: number; dur: number; ok: boolean; fault: string | null }
 export type StepOut = {
   state: 'not_visible' | 'wrong_position' | 'rest' | 'active' | 'hold_ok' | 'hold_fault'
@@ -22,6 +23,7 @@ export type StepOut = {
 }
 
 const cmp = (v: number, op: '>' | '<', x: number) => (op === '>' ? v > x : v < x)
+const round3 = (o: Record<string, number>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, Math.round(v * 1000) / 1000]))
 
 export class RepEngine {
   private phase: 'rest' | 'active' = 'rest'
@@ -72,7 +74,7 @@ export class RepEngine {
       const faults = c.faults
         .filter((f) => this.agg[f.key] !== undefined && (!f.frontal_only || frontal) && cmp(this.agg[f.key], f.op, f.value))
         .map((f) => f.key)
-      return { state: 'rest', text: `Góc ${Math.round(m)}°`, rep: { t: this.start, dur: +(t - this.start).toFixed(2), faults, min: Math.round(this.minM) } }
+      return { state: 'rest', text: `Góc ${Math.round(m)}°`, rep: { t: this.start, dur: +(t - this.start).toFixed(2), faults, min: Math.round(this.minM), m: round3(this.agg) } }
     }
     return { state: 'active', text: `Góc ${Math.round(m)}°` }
   }

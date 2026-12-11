@@ -4,6 +4,9 @@ import { useUser } from '../App'
 import type { Criteria, Fault } from '../engine/engine'
 import { api, EXERCISE_NAMES, fmtDate } from '../lib/api'
 
+type Suggest = { key: string; label: string; op: string; current: number; suggested: number | null; n_pos: number; n_neg: number; acc_current: number | null; acc_suggested: number | null }
+type Calib = { version: number; faults: Suggest[]; labelled_reps: number; miscounted: number; min_each: number }
+const pct = (x: number | null) => (x === null ? '' : `${Math.round(x * 100)}%`)
 type Version = { exercise: string; version: number; status: string; config: Criteria; note: string; created_at: string; published_at: string | null }
 const MEASURE_NAMES: Record<string, string> = {
   metric: 'Góc chính của bài', torso_lean: 'Độ nghiêng thân (độ)', hip_offset: 'Hông lệch khỏi đường vai–gót (tỉ lệ, + là võng)',
@@ -21,6 +24,7 @@ export default function CriteriaPage() {
   const [rawText, setRawText] = useState('')
   const [err, setErr] = useState('')
   const [msg, setMsg] = useState('')
+  const [cal, setCal] = useState<Calib | null>(null)
 
   const load = async () => {
     setErr('')
@@ -32,7 +36,15 @@ export default function CriteriaPage() {
       setRawText(base ? JSON.stringify(base.config, null, 2) : '')
     } catch (e) { setErr((e as Error).message) }
   }
-  useEffect(() => { void load(); setMsg('') }, [ex])
+  useEffect(() => {
+    void load(); setMsg(''); setCal(null)
+    if (canEdit) api<Calib>(`/api/criteria/${ex}/calibrate`).then(setCal).catch(() => {})
+  }, [ex])
+  const apply = (sg: Suggest) => {
+    if (!draft || sg.suggested === null) return
+    const i = draft.faults.findIndex((f) => f.key === sg.key)
+    if (i >= 0) { setRaw(false); setF(i, { value: sg.suggested }); setNote((n) => n || `Hiệu chỉnh theo ${cal?.labelled_reps} lần đã gán nhãn`) }
+  }
 
   const setF = (i: number, patch: Partial<Fault>) => setDraft((d) => d && { ...d, faults: d.faults.map((f, j) => (j === i ? { ...f, ...patch } : f)) })
   const save = async () => {
@@ -99,6 +111,21 @@ export default function CriteriaPage() {
           )}
         </section>
         <aside className="card">
+          {canEdit && cal && (
+            <div style={{ marginBottom: 20 }}>
+              <h2>Đề xuất từ dữ liệu gán nhãn</h2>
+              <p className="note">{cal.labelled_reps} lần đã được gán nhãn{cal.miscounted ? `, trong đó ${cal.miscounted} lần máy đếm nhầm` : ''}. Mỗi lỗi cần ít nhất {cal.min_each} lần có lỗi và {cal.min_each} lần không lỗi. Gán nhãn trong trang <Link to="/video">Video</Link>.</p>
+              <table><tbody>{cal.faults.map((sg) => (
+                <tr key={sg.key}>
+                  <td><b>{sg.label}</b><div className="note">{sg.n_pos} có lỗi · {sg.n_neg} không lỗi</div></td>
+                  <td>{sg.suggested === null ? <span className="note">Chưa đủ dữ liệu</span> : (
+                    <>ngưỡng {sg.op} {sg.current} → <b>{sg.suggested}</b><div className="note">khớp nhãn {pct(sg.acc_current)} → {pct(sg.acc_suggested)}</div></>
+                  )}</td>
+                  <td>{sg.suggested !== null && sg.suggested !== sg.current && <button className="small" onClick={() => apply(sg)}>Áp vào bản nháp</button>}</td>
+                </tr>
+              ))}</tbody></table>
+            </div>
+          )}
           <h2>Các phiên bản</h2>
           <table><tbody>{versions.map((v) => (
             <tr key={v.version}>

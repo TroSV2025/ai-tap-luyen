@@ -1,0 +1,3 @@
+# Thêm cho tiến trình xử lý video (python -m app.worker)
+-r requirements.txt
+mediapipe==0.10.35

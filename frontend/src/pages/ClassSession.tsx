@@ -5,7 +5,7 @@ import type { Criteria } from '../engine/engine'
 import type { Pose } from '../engine/measures'
 import { WorkoutSession, type Goal } from '../engine/session'
 import { Tracker, type Person } from '../engine/tracker'
-import { api, EXERCISE_NAMES, fmtTime } from '../lib/api'
+import { api, EXERCISE_NAMES, fmtTime, submitOrQueue } from '../lib/api'
 import { detect, drawPose, faces, loadFace, loadPose, openCamera, setVoice, speak, stopCamera, voiceOn } from '../lib/vision'
 import type { Assignment } from './StudentHome'
 
@@ -139,8 +139,11 @@ export default function ClassSession() {
     const entries = rows.filter((r) => r.p.studentId && r.s).map((r) => ({ student_id: r.p.studentId, ...r.s!.payload() }))
     if (!entries.length) { setErr('Chưa gán tên sinh viên cho ai, nên chưa có kết quả để lưu.'); return }
     try {
-      await api('/api/attempts/semi', { body: { class_id: Number(classId), assignment_id: assignId, exercise, criteria_version: crit![exercise].version, goal_type: goal.type, goal_value: goal.value, entries } })
-      setSaved(`Đã lưu ${entries.length} kết quả. Kết quả ở trạng thái chờ xác nhận trong tab Kết quả của lớp.`)
+      const body = { class_id: Number(classId), assignment_id: assignId, exercise, criteria_version: crit![exercise].version, goal_type: goal.type, goal_value: goal.value, entries }
+      const r = await submitOrQueue('/api/attempts/semi', body, `${EXERCISE_NAMES[exercise]} · ${entries.length} sinh viên · ${className}`)
+      setSaved(r
+        ? `Đã lưu ${entries.length} kết quả. Kết quả ở trạng thái chờ xác nhận trong tab Kết quả của lớp.`
+        : `Chưa có mạng: đã lưu ${entries.length} kết quả trên máy này, sẽ tự gửi khi có mạng. Đừng đăng xuất trước khi gửi xong.`)
     } catch (e) { setErr((e as Error).message) }
   }
 

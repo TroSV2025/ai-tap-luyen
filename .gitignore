@@ -7,3 +7,5 @@ node_modules/
 dist/
 .pytest_cache/
 frontend/public/models/*.bin
+data/
+*.tsbuildinfo

@@ -130,6 +130,7 @@ export default function ClassDetail() {
                               <input placeholder="Ghi chú (không bắt buộc)" value={notes[a.id] ?? ''} onChange={(e) => setNotes({ ...notes, [a.id]: e.target.value })} style={{ maxWidth: 360 }} />
                               <button className="pri small" onClick={() => review(a, 'confirmed')}>Xác nhận</button>
                               <button className="small" onClick={() => review(a, 'rejected')}>Không công nhận</button>
+                              <Link className="btn small" to={`/video?attempt=${a.id}&exercise=${a.exercise}&class=${classId}`}>Gửi video để máy chủ chấm lại</Link>
                             </div>
                           </div>
                         </td></tr>

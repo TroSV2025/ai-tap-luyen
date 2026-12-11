@@ -62,3 +62,16 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .modal .card{width:min(460px,100%)}
 .login{max-width:420px;margin:8vh auto}
 @media(max-width:600px){.stats{grid-template-columns:1fr 1fr}.stat b{font-size:32px}}
+
+/* Trạng thái mạng và hàng chờ */
+.net { position: relative; }
+.net button.warn { background: light-dark(#fdf0d9,#3a2c13); border-color: var(--warn); color: var(--warn); }
+.net .pop { position: absolute; right: 0; top: 110%; width: min(340px, 90vw); z-index: 30; display: grid; gap: 8px; }
+.net .pop ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.top nav a{white-space:nowrap}
+@media(max-width:700px){
+  .top{gap:8px 10px;padding:10px 12px}
+  .top nav{order:10;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .top .who{display:none}
+  .net{margin-left:auto}
+}

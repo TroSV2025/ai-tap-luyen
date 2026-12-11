@@ -1,6 +1,9 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import { Navigate, NavLink, Route, Routes, useNavigate } from 'react-router-dom'
-import { api, getToken, ROLE_NAMES, setToken, type User } from './lib/api'
+import { api, getToken, ROLE_NAMES, setOwner, setToken, type User } from './lib/api'
+import NetStatus from './components/NetStatus'
+import { pending } from './lib/offline'
+import Videos from './pages/Videos'
 import Account from './pages/Account'
 import AdminUsers from './pages/AdminUsers'
 import ClassDetail from './pages/ClassDetail'
@@ -18,10 +21,11 @@ export const useUser = () => useContext(UserCtx)!
 
 const NAV: Record<string, [string, string][]> = {
   student: [['/', 'Bài của tôi'], ['/luyen-tap', 'Luyện tập tự do'], ['/khuon-mat', 'Khuôn mặt']],
-  teacher: [['/lop', 'Lớp của tôi'], ['/luyen-tap', 'Thử bài tập']],
-  expert: [['/tieu-chi', 'Tiêu chí chấm'], ['/luyen-tap', 'Thử bài tập']],
-  admin: [['/nguoi-dung', 'Tài khoản'], ['/lop', 'Lớp'], ['/tieu-chi', 'Tiêu chí chấm']],
+  teacher: [['/lop', 'Lớp của tôi'], ['/video', 'Video chấm lại'], ['/luyen-tap', 'Thử bài tập']],
+  expert: [['/tieu-chi', 'Tiêu chí chấm'], ['/video', 'Video & gán nhãn'], ['/luyen-tap', 'Thử bài tập']],
+  admin: [['/nguoi-dung', 'Tài khoản'], ['/lop', 'Lớp'], ['/tieu-chi', 'Tiêu chí chấm'], ['/video', 'Video']],
 }
+const LAST_USER = 'tl_user'
 const HOME: Record<string, string> = { student: '/', teacher: '/lop', expert: '/tieu-chi', admin: '/nguoi-dung' }
 
 export default function App() {
@@ -29,20 +33,34 @@ export default function App() {
   const [loading, setLoading] = useState(!!getToken())
   const nav = useNavigate()
 
-  const refresh = async () => setUser(await api<User>('/api/auth/me'))
+  const remember = (u: User) => { setOwner(u.username); localStorage.setItem(LAST_USER, JSON.stringify(u)); setUser(u) }
+  const refresh = async () => remember(await api<User>('/api/auth/me'))
   useEffect(() => {
-    if (getToken()) refresh().catch(() => setToken(null)).finally(() => setLoading(false))
+    if (!getToken()) return
+    // Đã đăng nhập trên máy này: dùng được ngay cả khi không có mạng
+    const last = localStorage.getItem(LAST_USER)
+    if (last) setOwner(JSON.parse(last).username)
+    api<{ token: string; user: User }>('/api/auth/refresh', { method: 'POST' })
+      .then((r) => { setToken(r.token); remember(r.user) })
+      .catch((e) => {
+        if (e.network && last) setUser(JSON.parse(last))
+        else setToken(null)
+      })
+      .finally(() => setLoading(false))
   }, [])
 
   if (loading) return <main><p className="note">Đang tải…</p></main>
   if (!user) {
     return (
       <Routes>
-        <Route path="*" element={<Login onLogin={(u) => { setUser(u); nav(HOME[u.role]) }} />} />
+        <Route path="*" element={<Login onLogin={(u) => { remember(u); nav(HOME[u.role]) }} />} />
       </Routes>
     )
   }
-  const logout = () => { setToken(null); setUser(null); nav('/dang-nhap') }
+  const logout = async () => {
+    const left = (await pending().catch(() => [])).length
+    if (left && !window.confirm(`Còn ${left} kết quả chưa gửi lên máy chủ. Đăng xuất bây giờ thì phải đăng nhập lại đúng tài khoản này mới gửi được. Vẫn đăng xuất?`)) return
+    setToken(null); setOwner(''); localStorage.removeItem(LAST_USER); setUser(null); nav('/dang-nhap') }
   const r = user.role
   return (
     <UserCtx.Provider value={{ user, refresh }}>
@@ -51,6 +69,7 @@ export default function App() {
         <nav aria-label="Điều hướng chính">
           {NAV[r].map(([to, label]) => <NavLink key={to} to={to} end>{label}</NavLink>)}
         </nav>
+        <NetStatus />
         <span className="who">{user.full_name} · {ROLE_NAMES[r]}</span>
         <NavLink to="/tai-khoan" className="btn small">Tài khoản</NavLink>
         <button className="small ghost" onClick={logout}>Đăng xuất</button>
@@ -66,6 +85,8 @@ export default function App() {
         <Route path="/tieu-chi" element={<CriteriaPage />} />
         <Route path="/nguoi-dung" element={<AdminUsers />} />
         <Route path="/tai-khoan" element={<Account />} />
+        <Route path="/video" element={<Videos />} />
+        <Route path="/video/:jobId" element={<Videos />} />
         <Route path="*" element={<Navigate to={HOME[r]} replace />} />
       </Routes>
     </UserCtx.Provider>

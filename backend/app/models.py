@@ -105,6 +105,9 @@ class Attempt(Base):
     flags: Mapped[list] = mapped_column(JSON, default=list)
     face_checks: Mapped[int] = mapped_column(Integer, default=0)
     status: Mapped[str] = mapped_column(String(16), default="submitted")  # submitted | flagged | pending | confirmed | rejected
+    # Mã do thiết bị tạo khi tập không có mạng: gửi lại nhiều lần cũng chỉ lưu một lượt
+    client_id: Mapped[str | None] = mapped_column(String(80), unique=True, nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     review_note: Mapped[str] = mapped_column(Text, default="")
     reviewed_by: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -132,3 +135,47 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(64))
     target: Mapped[str] = mapped_column(String(120), default="")
     at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class VideoJob(Base):
+    """Một video gửi lên máy chủ để chấm lại bằng mô hình tư thế nặng hơn (khiếu nại, nghi vấn, gán nhãn)."""
+
+    __tablename__ = "video_jobs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    exercise: Mapped[str] = mapped_column(String(16))
+    attempt_id: Mapped[int | None] = mapped_column(ForeignKey("attempts.id"), nullable=True, index=True)
+    class_id: Mapped[int | None] = mapped_column(ForeignKey("classes.id"), nullable=True, index=True)
+    student_id: Mapped[int | None] = mapped_column(ForeignKey("users.id"), nullable=True)
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    purpose: Mapped[str] = mapped_column(String(16), default="recheck")  # recheck | label
+    note: Mapped[str] = mapped_column(Text, default="")
+    filename: Mapped[str] = mapped_column(String(200))
+    size: Mapped[int] = mapped_column(Integer, default=0)
+    status: Mapped[str] = mapped_column(String(16), default="queued", index=True)  # queued | processing | done | failed
+    error: Mapped[str] = mapped_column(Text, default="")
+    criteria_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    model: Mapped[str] = mapped_column(String(64), default="")
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    video_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class RepLabel(Base):
+    """Nhãn của chuyên gia cho một lần tập trong video đã xử lý: lỗi nào thật sự có.
+
+    measures là giá trị đo của lần đó (sao từ kết quả xử lý), dùng để đề xuất ngưỡng mới.
+    """
+
+    __tablename__ = "rep_labels"
+    __table_args__ = (UniqueConstraint("job_id", "rep_index"),)
+    id: Mapped[int] = mapped_column(primary_key=True)
+    job_id: Mapped[int] = mapped_column(ForeignKey("video_jobs.id", ondelete="CASCADE"), index=True)
+    rep_index: Mapped[int] = mapped_column(Integer)
+    exercise: Mapped[str] = mapped_column(String(16), index=True)
+    counted_ok: Mapped[bool] = mapped_column(Boolean, default=True)  # lần này có đúng là một lần hợp lệ không
+    faults: Mapped[dict] = mapped_column(JSON, default=dict)  # {fault_key: true/false}
+    measures: Mapped[dict] = mapped_column(JSON, default=dict)
+    labeled_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    labeled_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

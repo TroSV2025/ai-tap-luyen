@@ -8,7 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from .config import settings
 from .db import Base, SessionLocal, engine
-from .routers import assignments, attempts, auth, classes, criteria, faces, users
+from .routers import assignments, attempts, auth, classes, criteria, faces, users, videos
 
 
 @asynccontextmanager
@@ -19,9 +19,9 @@ async def lifespan(_app: FastAPI):
     yield
 
 
-app = FastAPI(title="AI tập luyện (alpha)", version="0.1.0", lifespan=lifespan)
+app = FastAPI(title="AI tập luyện (alpha)", version="0.2.0", lifespan=lifespan)
 app.add_middleware(CORSMiddleware, allow_origins=settings.cors_origins, allow_methods=["*"], allow_headers=["*"])
-for r in (auth, users, classes, criteria, assignments, attempts, faces):
+for r in (auth, users, classes, criteria, assignments, attempts, faces, videos):
     app.include_router(r.router)
 
 

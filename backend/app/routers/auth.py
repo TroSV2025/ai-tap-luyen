@@ -39,6 +39,12 @@ def login(body: LoginIn, db: Session = Depends(get_db)):
     return {"token": login_token(u), "user": user_out(u, db)}
 
 
+@router.post("/refresh")
+def refresh(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    """Gia hạn mã đăng nhập khi có mạng, để điện thoại dùng tiếp được ở sân không có mạng."""
+    return {"token": login_token(user), "user": user_out(user, db)}
+
+
 @router.get("/me")
 def me(user: User = Depends(current_user), db: Session = Depends(get_db)):
     return user_out(user, db)

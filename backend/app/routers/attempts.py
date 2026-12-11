@@ -1,6 +1,6 @@
 import csv
 import io
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import Response
@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from ..config import settings
 from ..db import get_db
 from ..models import EXERCISES, Assignment, Attempt, Criteria, Enrollment, FaceProfile, Klass, User
-from ..scoring import FLAG_TEXT, score_attempt
+from ..scoring import FLAG_TEXT, needs_review, score_attempt
 from ..security import audit, current_user, read_token, require
 from .classes import get_class_for
 
@@ -31,6 +31,8 @@ class AttemptIn(BaseModel):
     events: list[dict] = Field(default_factory=list, max_length=MAX_LOG)
     face_tokens: list[str] = Field(default_factory=list, max_length=500)
     source: str = "live"
+    client_id: str | None = Field(default=None, max_length=64)
+    finished_at: datetime | None = None
 
 
 class SemiEntry(BaseModel):
@@ -49,6 +51,8 @@ class SemiIn(BaseModel):
     goal_type: str = "reps"
     goal_value: int = Field(gt=0, le=3600)
     entries: list[SemiEntry] = Field(min_length=1, max_length=60)
+    client_id: str | None = Field(default=None, max_length=64)
+    finished_at: datetime | None = None
 
 
 class ReviewIn(BaseModel):
@@ -62,10 +66,31 @@ def att_out(a: Attempt, full: bool = False) -> dict:
            "criteria_version": a.criteria_version, "id_mode": a.id_mode, "goal_type": a.goal_type,
            "goal_value": a.goal_value, "duration_sec": a.duration_sec, "active_sec": a.active_sec, "reps": a.reps,
            "quality": a.quality, "completion": a.completion, "score": a.score, "faults": a.faults, "flags": a.flags,
-           "face_checks": a.face_checks, "status": a.status, "review_note": a.review_note, "created_at": a.created_at}
+           "face_checks": a.face_checks, "status": a.status, "review_note": a.review_note, "created_at": a.created_at,
+           "finished_at": a.finished_at}
     if full:
         out["rep_log"], out["events"] = a.rep_log, a.events
     return out
+
+
+def _aware(d: datetime) -> datetime:
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def finish_time(finished_at: datetime | None, flags: list) -> datetime:
+    """Thời điểm tập xong. Thiết bị tập không có mạng gửi kèm; máy chủ không nhận thời điểm ở tương lai."""
+    now_ = datetime.now(timezone.utc)
+    if not finished_at:
+        return now_
+    f = min(_aware(finished_at), now_)
+    delay = now_ - f
+    if delay > timedelta(hours=settings.offline_max_hours):
+        flags.append({"code": "offline_late", "text": FLAG_TEXT["offline_late"],
+                      "detail": f"đồng bộ sau {delay.total_seconds() / 3600:.0f} giờ"})
+    elif delay > timedelta(minutes=10):
+        flags.append({"code": "offline_sync", "text": FLAG_TEXT["offline_sync"],
+                      "detail": f"đồng bộ sau {delay.total_seconds() / 60:.0f} phút"})
+    return f
 
 
 def load_criteria(db: Session, exercise: str, version: int) -> Criteria:
@@ -106,7 +131,13 @@ def check_faces(tokens: list[str], user: User, duration: float, flags: list) -> 
 
 @router.post("/attempts")
 def submit(body: AttemptIn, db: Session = Depends(get_db), user: User = Depends(require("student"))):
+    if body.client_id:
+        old = db.scalar(select(Attempt).where(Attempt.client_id == f"{user.id}:{body.client_id}"))
+        if old:
+            return att_out(old)
     crit = load_criteria(db, body.exercise, body.criteria_version)
+    pre_flags: list = []
+    done_at = finish_time(body.finished_at, pre_flags)
     a_obj, kind, class_id = None, "practice", None
     goal_type, goal_value = body.goal_type, body.goal_value
     if body.assignment_id:
@@ -114,7 +145,7 @@ def submit(body: AttemptIn, db: Session = Depends(get_db), user: User = Depends(
         if not a_obj or a_obj.exercise != body.exercise:
             raise HTTPException(400, "Bài được giao không khớp")
         get_class_for(db, a_obj.class_id, user)
-        if a_obj.due_at and datetime.now(timezone.utc) > a_obj.due_at.replace(tzinfo=a_obj.due_at.tzinfo or timezone.utc):
+        if a_obj.due_at and done_at > _aware(a_obj.due_at):
             raise HTTPException(400, "Bài đã quá hạn nộp")
         if a_obj.max_attempts:
             n = db.scalar(select(func.count(Attempt.id)).where(Attempt.assignment_id == a_obj.id,
@@ -126,6 +157,7 @@ def submit(body: AttemptIn, db: Session = Depends(get_db), user: User = Depends(
     if goal_type not in ("reps", "time"):
         raise HTTPException(400, "Kiểu mục tiêu không hợp lệ")
     r = score_attempt(crit.config, goal_type, goal_value, body.duration_sec, body.active_sec, body.rep_log, body.events)
+    r.flags.extend(pre_flags)
     face_checks = 0
     if kind == "test":
         if body.source != "live":
@@ -139,7 +171,8 @@ def submit(body: AttemptIn, db: Session = Depends(get_db), user: User = Depends(
                   source=body.source, goal_type=goal_type, goal_value=goal_value, duration_sec=body.duration_sec,
                   active_sec=r.active_sec, reps=r.reps, quality=r.quality, completion=r.completion, score=r.score,
                   faults=r.faults, rep_log=body.rep_log, events=body.events, flags=r.flags, face_checks=face_checks,
-                  status="flagged" if r.flags else "submitted")
+                  status="flagged" if needs_review(r.flags) else "submitted",
+                  client_id=f"{user.id}:{body.client_id}" if body.client_id else None, finished_at=done_at)
     db.add(att)
     audit(db, user, "attempt_submit", f"{body.exercise} {r.score}")
     db.commit()
@@ -151,18 +184,27 @@ def submit(body: AttemptIn, db: Session = Depends(get_db), user: User = Depends(
 def submit_semi(body: SemiIn, db: Session = Depends(get_db), user: User = Depends(require("teacher", "admin"))):
     """Buổi tập trên lớp, chế độ bán tự động: giảng viên gán tên, kết quả chờ xác nhận."""
     k = get_class_for(db, body.class_id, user)
+    prefix = f"{user.id}:{body.client_id}:" if body.client_id else None
+    if prefix:
+        old = list(db.scalars(select(Attempt).where(Attempt.client_id.startswith(prefix))))
+        if old:
+            return [att_out(a) for a in old]
     crit = load_criteria(db, body.exercise, body.criteria_version)
+    pre_flags: list = []
+    done_at = finish_time(body.finished_at, pre_flags)
     roster = set(db.scalars(select(Enrollment.student_id).where(Enrollment.class_id == k.id)))
     out = []
     for e in body.entries:
         if e.student_id not in roster:
             raise HTTPException(400, f"Sinh viên {e.student_id} không thuộc lớp")
         r = score_attempt(crit.config, body.goal_type, body.goal_value, e.duration_sec, e.active_sec, e.rep_log, e.events)
+        r.flags.extend(pre_flags)
         att = Attempt(assignment_id=body.assignment_id, class_id=k.id, student_id=e.student_id, submitted_by=user.id,
                       exercise=body.exercise, criteria_version=crit.version, id_mode="semi", source="live",
                       goal_type=body.goal_type, goal_value=body.goal_value, duration_sec=e.duration_sec,
                       active_sec=r.active_sec, reps=r.reps, quality=r.quality, completion=r.completion, score=r.score,
-                      faults=r.faults, rep_log=e.rep_log, events=e.events, flags=r.flags, status="pending")
+                      faults=r.faults, rep_log=e.rep_log, events=e.events, flags=r.flags, status="pending",
+                      client_id=f"{prefix}{e.student_id}" if prefix else None, finished_at=done_at)
         db.add(att)
         out.append(att)
     audit(db, user, "attempt_semi", f"{k.code}: {len(out)}")

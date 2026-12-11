@@ -111,3 +111,17 @@ def publish(exercise: str, version: int, db: Session = Depends(get_db), user: Us
     audit(db, user, "criteria_publish", f"{exercise} v{version}")
     db.commit()
     return crit_out(c)
+
+
+@router.get("/{exercise}/calibrate")
+def calibrate(exercise: str, db: Session = Depends(get_db), _: User = Depends(require("expert", "admin"))):
+    """Đề xuất ngưỡng từ các lần tập đã gán nhãn, so với bản đang phát hành."""
+    from ..calibrate import suggest
+    from ..models import RepLabel
+
+    c = published(db, exercise)
+    if not c:
+        raise HTTPException(404, "Chưa có tiêu chí phát hành")
+    labels = [{"counted_ok": lb.counted_ok, "faults": lb.faults, "measures": lb.measures}
+              for lb in db.scalars(select(RepLabel).where(RepLabel.exercise == exercise))]
+    return {"version": c.version, **suggest(c.config, labels)}
