@@ -1,0 +1,74 @@
+{
+  "_ghi_chu": "Bo tieu chi mac dinh phien ban 1 cho 5 bai giai doan 1. Nguong la ban nhap, chuyen gia hieu chinh va phat hanh phien ban moi tren trang Tieu chi.",
+  "situp": {
+    "name": "Nằm ngửa gập bụng",
+    "type": "reps",
+    "view": "Ngang (camera đặt bên cạnh, ngang hông)",
+    "setup": "Nằm ngửa, gối co khoảng 90 độ, hai tay đan sau đầu. Cả người phải nằm trọn trong khung hình.",
+    "metric": {"measure": "angle", "joints": ["shoulder", "hip", "knee"], "side": "best"},
+    "rest_above": 105,
+    "active_below": 85,
+    "min_rep_sec": 0.8,
+    "faults": [
+      {"key": "rise", "label": "Nâng thân chưa đủ", "cue": "nâng người cao hơn, khuỷu tay chạm đùi", "severity": "nặng", "penalty": 35, "measure": "metric", "agg": "min", "op": ">", "value": 60},
+      {"key": "hands", "label": "Tay rời khỏi đầu", "cue": "giữ hai tay đan sau đầu", "severity": "nhẹ", "penalty": 20, "measure": "wrist_ear", "agg": "max", "op": ">", "value": 0.35}
+    ]
+  },
+  "pushup": {
+    "name": "Chống đẩy",
+    "type": "reps",
+    "view": "Ngang",
+    "setup": "Chống thẳng tay, thân thẳng từ vai đến gót. Đặt camera bên cạnh, thấy cả người.",
+    "require_horizontal": true,
+    "metric": {"measure": "angle", "joints": ["shoulder", "elbow", "wrist"], "side": "best"},
+    "rest_above": 155,
+    "active_below": 130,
+    "min_rep_sec": 0.7,
+    "faults": [
+      {"key": "depth", "label": "Xuống chưa đủ sâu", "cue": "hạ ngực thấp hơn", "severity": "nặng", "penalty": 30, "measure": "metric", "agg": "min", "op": ">", "value": 100},
+      {"key": "sag", "label": "Võng hông", "cue": "siết bụng, đừng để hông võng", "severity": "nặng", "penalty": 30, "measure": "hip_offset", "agg": "max", "op": ">", "value": 0.07},
+      {"key": "pike", "label": "Đội hông", "cue": "hạ hông xuống cho thẳng người", "severity": "nhẹ", "penalty": 25, "measure": "hip_offset", "agg": "min", "op": "<", "value": -0.07}
+    ]
+  },
+  "squat": {
+    "name": "Squat",
+    "type": "reps",
+    "view": "Ngang hoặc chéo 45 độ",
+    "setup": "Đứng thẳng, hai chân rộng bằng vai. Camera thấy từ đầu đến bàn chân.",
+    "metric": {"measure": "angle", "joints": ["hip", "knee", "ankle"], "side": "best"},
+    "rest_above": 165,
+    "active_below": 150,
+    "min_rep_sec": 0.8,
+    "faults": [
+      {"key": "depth", "label": "Squat nông", "cue": "hạ hông thấp hơn", "severity": "nặng", "penalty": 30, "measure": "metric", "agg": "min", "op": ">", "value": 105},
+      {"key": "lean", "label": "Gập lưng", "cue": "giữ lưng thẳng, ngực mở", "severity": "nặng", "penalty": 25, "measure": "torso_lean", "agg": "max", "op": ">", "value": 45},
+      {"key": "valgus", "label": "Gối đổ vào trong", "cue": "đẩy đầu gối hướng ra ngoài", "severity": "nặng", "penalty": 20, "measure": "knee_ankle_ratio", "agg": "min", "op": "<", "value": 0.8, "frontal_only": true}
+    ]
+  },
+  "lunge": {
+    "name": "Lunge (chùng chân)",
+    "type": "reps",
+    "view": "Ngang",
+    "setup": "Đứng thẳng, bước một chân lên trước rồi hạ người. Camera đặt bên cạnh, thấy cả hai chân.",
+    "metric": {"measure": "angle", "joints": ["hip", "knee", "ankle"], "side": "min"},
+    "rest_above": 160,
+    "active_below": 140,
+    "min_rep_sec": 0.9,
+    "faults": [
+      {"key": "depth", "label": "Hạ người chưa đủ", "cue": "hạ người thấp hơn, gối sau gần chạm sàn", "severity": "nặng", "penalty": 30, "measure": "metric", "agg": "min", "op": ">", "value": 110},
+      {"key": "lean", "label": "Đổ người về trước", "cue": "giữ thân người thẳng đứng", "severity": "nhẹ", "penalty": 25, "measure": "torso_lean", "agg": "max", "op": ">", "value": 30}
+    ]
+  },
+  "plank": {
+    "name": "Plank",
+    "type": "hold",
+    "view": "Ngang",
+    "setup": "Chống cẳng tay, thân thẳng từ vai đến gót. Camera đặt bên cạnh, thấy cả người.",
+    "require_horizontal": true,
+    "grace_sec": 1.0,
+    "faults": [
+      {"key": "sag", "label": "Võng hông", "cue": "siết bụng, nâng hông lên một chút", "severity": "nặng", "penalty": 0, "measure": "hip_offset", "op": ">", "value": 0.07},
+      {"key": "pike", "label": "Đội hông", "cue": "hạ hông xuống cho thẳng người", "severity": "nhẹ", "penalty": 0, "measure": "hip_offset", "op": "<", "value": -0.08}
+    ]
+  }
+}
